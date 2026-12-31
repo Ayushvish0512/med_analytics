@@ -286,6 +286,35 @@ if key:
 else:
     print("No Zone/City column available for heatmap.")""")
 
+code("""# CELL 11B — Growth MATRIX: MoM/YoY growth by month x segment (decision: where growth is accelerating/decelerating)
+piv_rev = sales.pivot_table(index=sales.Month.dt.to_period('M'), columns='Segment SFE Report', values='Revenue', aggfunc='sum').fillna(0)
+mom_seg = piv_rev.pct_change(fill_method=None) * 100
+yoy_seg = piv_rev.pct_change(12, fill_method=None) * 100
+
+display("Monthly revenue by segment (Rs Lakhs):")
+display((piv_rev/1e5).round(1))
+display("MoM growth % by segment:")
+display(mom_seg.round(1))
+display("YoY growth % by segment:")
+display(yoy_seg.round(1))
+
+overall = pd.DataFrame({'Revenue_L': piv_rev.sum(axis=1)/1e5})
+overall['MoM_%'] = overall.Revenue_L.pct_change(fill_method=None)*100
+overall['YoY_%'] = overall.Revenue_L.pct_change(12, fill_method=None)*100
+overall.index = overall.index.astype(str)
+display(overall.round(1))
+
+fig, axes = plt.subplots(1, 2, figsize=(16,6))
+sns.heatmap(mom_seg, ax=axes[0], cmap='RdYlGn', center=0, fmt='.0f', cbar_kws={'label':'MoM %'})
+axes[0].set_title('MoM Growth % by Segment'); axes[0].set_xlabel('Segment'); axes[0].set_ylabel('Month')
+plt.xticks(rotation=90, fontsize=7); plt.yticks(fontsize=7)
+sns.heatmap(yoy_seg, ax=axes[1], cmap='RdYlGn', center=0, fmt='.0f', cbar_kws={'label':'YoY %'})
+axes[1].set_title('YoY Growth % by Segment'); axes[1].set_xlabel('Segment'); axes[1].set_ylabel('Month')
+plt.xticks(rotation=90, fontsize=7); plt.yticks(fontsize=7)
+plt.tight_layout(); plt.show()
+print("Takeaway: Warm/red cells in the MoM heatmap = segments accelerating/decelerating month-over-month. "
+      "Use YoY to separate trend from seasonality. Target segments with sustained negative MoM for intervention.")""")
+
 code("""# CELL 13 — Export everything for the dashboard (Excel-friendly)
 sales.to_csv(os.path.join(OUT, "sales_cleaned.csv"), index=False)
 comp.to_csv(os.path.join(OUT, "monthly_yoy.csv"), index=False)
