@@ -32,10 +32,15 @@ print(f"Total columns: {sales.shape[1]}")
 print(f"Unique sales persons: {sales['Sales Person Name'].nunique()}")
 print(f"Total revenue (Rs): {sales['Value (Net Sales)'].sum():,.2f}")
 
-# Month column: handle both datetime, serial, and string formats
+# Month column: handle datetime, serial, and string formats
 def to_month(v):
     if pd.isna(v):
         return pd.NaT
+    if isinstance(v, pd.Timestamp) or hasattr(v, 'date') and not isinstance(v, str):
+        try:
+            return pd.Timestamp(v)
+        except Exception:
+            return pd.NaT
     if isinstance(v, str):
         try:
             return pd.to_datetime(v, errors='coerce')
