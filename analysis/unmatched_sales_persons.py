@@ -10,6 +10,7 @@ OUT_CSV = BASE + r"\med_analytics\outputs\unmatched_sales_persons.csv"
 
 df = pd.read_csv(IN_CSV, low_memory=False)
 df.columns = [str(c).strip() for c in df.columns]
+df['Month'] = pd.to_datetime(df['Month'], errors='coerce')
 
 # Filter unmatched rows
 unmatched = df[df['Employee Code'].isna()].copy()
@@ -34,9 +35,11 @@ print()
 
 # Print all unmatched names with details
 for _, row in summary.iterrows():
-    print("{:<28} | Rows: {:>6,} | Revenue: Rs {:>12,.0f} | {:%Y-%m} to {:%Y-%m} | Cities: {}".format(
+    fm = row['First_Month'].strftime('%Y-%m') if pd.notna(row['First_Month']) else 'N/A'
+    lm = row['Last_Month'].strftime('%Y-%m') if pd.notna(row['Last_Month']) else 'N/A'
+    print("{:<28} | Rows: {:>6,} | Revenue: Rs {:>12,.0f} | {} to {} | Cities: {}".format(
         row['Sales Person Name'], row['Rows'], row['Revenue'],
-        row['First_Month'], row['Last_Month'], row['Cities']))
+        fm, lm, row['Cities']))
 
 # Save to CSV
 summary.to_csv(OUT_CSV, index=False)
