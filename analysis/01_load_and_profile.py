@@ -32,19 +32,21 @@ print(f"Total columns: {sales.shape[1]}")
 print(f"Unique sales persons: {sales['Sales Person Name'].nunique()}")
 print(f"Total revenue (Rs): {sales['Value (Net Sales)'].sum():,.2f}")
 
-# Month column
-def excel_to_date(v):
-    try:
-        if pd.isna(v):
+# Month column: handle both datetime, serial, and string formats
+def to_month(v):
+    if pd.isna(v):
+        return pd.NaT
+    if isinstance(v, str):
+        try:
+            return pd.to_datetime(v, errors='coerce')
+        except Exception:
             return pd.NaT
+    try:
         return pd.Timestamp('1899-12-30') + pd.Timedelta(days=float(v))
     except Exception:
         return pd.NaT
 
-if str(sales['Month Y/Y'].dtype).startswith('T'):
-    sales['Month'] = pd.to_datetime(sales['Month Y/Y'], errors='coerce')
-else:
-    sales['Month'] = sales['Month Y/Y'].apply(excel_to_date)
+sales['Month'] = sales['Month Y/Y'].apply(to_month)
 
 print(f"Date range: {sales['Month'].min().date()} to {sales['Month'].max().date()}")
 sales.to_csv(REPO + r"\data\sales_raw_combined.csv", index=False)
