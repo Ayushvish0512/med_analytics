@@ -1,74 +1,82 @@
 # Sales Dashboard — Colab Notebook (Cell by Cell)
-> Paste each cell into Colab (or run top-to-bottom). Uses pandas + matplotlib/seaborn.
+> Paste each cell into Colab (run top-to-bottom). pandas + matplotlib/seaborn.
+> **Fast pipeline:** main Excel files stay in Google Drive; temp/cached data is written to a separate `output/` folder as Parquet. First run parses xlsx (calamine, fast); every later run loads Parquet in seconds.
 > Set `BASE` to your Drive path. Data: 20 monthly sales files + 2 target files.
 
 ```python
-# CELL 1 — Setup
-import os, glob, numpy as np, pandas as pd
+# CELL 1 — Setup (paths: main data in Drive, temp/output separate)
+import os, glob, time
+import numpy as np, pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 pd.set_option('display.max_columns', None)
 sns.set_style('whitegrid')
-BASE = "/content/drive/MyDrive/Drive 2/case study"
-DATA = os.path.join(BASE, "Sales_Master_Apr25_to_Nov26")
-OUT = os.path.join(BASE, "output")
+
+BASE   = "/content/drive/MyDrive/Drive 2/case study"
+DATA   = os.path.join(BASE, "Sales_Master_Apr25_to_Nov26")   # MAIN files (xlsx) live here
+OUT    = os.path.join(BASE, "output")                        # SEPARATE output folder
+TMP    = "/content/tmp"                                      # TEMP local scratch in Colab
 os.makedirs(OUT, exist_ok=True)
-print("Input:", DATA)
-print("Output:", OUT)
+os.makedirs(TMP, exist_ok=True)
+
+print("MAIN (Drive, xlsx):", DATA)
+print("OUTPUT (Drive, parquet/csv):", OUT)
+print("TEMP (local /content):", TMP)
 ```
 
 ```python
-# CELL 2 — Load all files into a dict
+# CELL 2 — Fast load with calamine -> concat directly -> save Parquet to output
 files = sorted(glob.glob(os.path.join(DATA, "*.xlsx")))
 files = [f for f in files if not os.path.basename(f).startswith("~$")]
-frames = {}
-for file in files:
-    df = pd.read_excel(file)
-    frames[os.path.basename(file)] = df
-print("Files loaded:", len(frames))
-print("Total rows:", sum(len(d) for d in frames.values()))
+print("Excel files found:", len(files))
+
+PARQUET = os.path.join(OUT, "sales_combined.parquet")
+t0 = time.time()
+if os.path.exists(PARQUET):
+    sales = pd.read_parquet(PARQUET)
+    print(f"Loaded cached Parquet: {len(sales):,} rows ({time.time()-t0:.1f}s)")
+else:
+    frames = [pd.read_excel(f, engine="calamine") for f in files]   # calamine = fast
+    sales = pd.concat(frames, ignore_index=True)
+    sales.to_parquet(PARQUET, index=False)                          # cache for next runs
+    print(f"Parsed {len(files)} files -> {len(sales):,} rows in {time.time()-t0:.1f}s")
+print("Total rows:", len(sales))
 ```
 
 ```python
-# CELL 3 — Schema & sample per file 
-for filename, df in frames.items():
-    print("\n" + "="*70)
-    print("FILE:", filename, "| Shape:", df.shape)
-    print(df.dtypes)
+# CELL 3 — Optional: per-file schema & sample (uses the fast frames path only if needed)
+# (Re-reading xlsx per file is slower; run only when you truly need per-file QA.)
+for file in files[:3]:
+    df = pd.read_excel(file, engine="calamine")
+    print("\nFILE:", os.path.basename(file), "| Shape:", df.shape)
     display(df.head(3))
 ```
 
 ```python
-# CELL 4 — Missing values per file
-for filename, df in frames.items():
-    miss = pd.DataFrame({   
-        "Missing": df.isnull().sum(),
-        "Missing %": (df.isnull().mean()*100).round(2)
-    })
-    print("\nFile:", filename)
-    display(miss[miss['Missing']>0] if (miss['Missing']>0).any() else "No missing values")
+# CELL 4 — Missing values (on cached combined data)
+miss = pd.DataFrame({
+    "Missing": sales.isnull().sum(),
+    "Missing %": (sales.isnull().mean()*100).round(2)
+})
+display(miss[miss['Missing']>0] if (miss['Missing']>0).any() else "No missing values")
 ```
 
 ```python
 # CELL 5 — Duplicate analysis (WHY duplicates exist)
-for filename, df in frames.items():
-    exact = df.duplicated().sum()
-    # duplicates ignoring a likely unique key if present
-    print(f"{filename}: rows={len(df):,} | exact dup rows={exact}")
-print("\nNote: 'exact dup' = all 20 columns identical (same Sample ID + Days + Value).")
-print("That indicates a billing-extract duplicate, not 2 real line items.")
+exact = sales.duplicated().sum()
+print(f"Combined rows: {len(sales):,} | exact duplicate rows: {exact}")
+print("Note: 'exact dup' = all 20 columns identical (same Sample ID + Days + Value).")
+print("That is a billing-extract duplicate, not 2 real line items.")
 ```
 
 ```python
-# CELL 6 — Inspect a duplicate example to confirm
-df = frames["Sales_data_Apr25.xlsx"]
-d = df[df.duplicated(keep=False)].sort_values(list(df.columns[:5]))
+# CELL 6 — Inspect duplicate example to confirm
+d = sales[sales.duplicated(keep=False)].sort_values(list(sales.columns[:5]))
 display(d.head(12))
 ```
 
 ```python
-# CELL 7 — Combine all into one dataframe (drop exact duplicates)
-sales = pd.concat(frames.values(), ignore_index=True)
+# CELL 7 — Drop exact duplicates, parse Month, save cleaned parquet to output
 before = len(sales)
 sales = sales.drop_duplicates()
 print(f"Rows before: {before:,} | after drop_duplicates: {len(sales):,} | removed: {before-len(sales):,}")
@@ -76,11 +84,15 @@ sales['Month'] = pd.to_datetime(sales['Month Y/Y'], errors='coerce')
 print("Date range:", sales['Month'].min().date(), "to", sales['Month'].max().date())
 print("Unique sales persons:", sales['Sales Person Name'].nunique())
 print("Total revenue Rs:", f"{sales['Value (Net Sales)'].sum():,.0f}")
+
+CLEAN = os.path.join(OUT, "sales_cleaned.parquet")
+sales.to_parquet(CLEAN, index=False)
+print("Saved cleaned parquet:", CLEAN)
 ```
 
 ```python
-# CELL 8 — Monthly revenue trend
-sales['Month'] = pd.to_datetime(sales['Month Y/Y'], errors='coerce')
+# CELL 8 — Monthly revenue trend (load cleaned parquet fast)
+sales = pd.read_parquet(CLEAN)
 monthly = sales.groupby(sales['Month'].dt.to_period('M'))['Value (Net Sales)'].sum().reset_index()
 monthly.columns = ['Month','Revenue']
 monthly['Month'] = monthly['Month'].astype(str)
@@ -193,15 +205,21 @@ display(sp.sort_values('Revenue', ascending=False).head(20))
 ```
 
 ```python
-# CELL 20 — Save cleaned combined data
+# CELL 20 — Export cleaned data to output folder (CSV for Excel, parquet already cached)
 sales.to_csv(os.path.join(OUT, "sales_cleaned.csv"), index=False)
-print("Saved:", os.path.join(OUT, "sales_cleaned.csv"), "| rows:", len(sales))
+print("Saved CSV:", os.path.join(OUT, "sales_cleaned.csv"), "| rows:", len(sales))
 ```
 
 ---
 
+## File layout (main in Drive, temp/output separate)
+- **MAIN (Drive):** `Sales_Master_Apr25_to_Nov26/*.xlsx` (read-only source)
+- **OUTPUT (Drive, `output/`):** `sales_combined.parquet` (cache), `sales_cleaned.parquet`, `sales_cleaned.csv`
+- **TEMP (Colab local `/content/tmp`):** scratch; deleted when runtime ends
+
 ## Notes for the interview
-- **Duplicates:** `df.duplicated()` flags rows identical across ALL columns. In the raw extract, ~5–43 such rows per file are repeated billing lines (same Sample ID + Days + Value + MPH). They are ingest duplicates; dropping them prevents double-counting. Keep CRN negatives (they are legitimate credit notes, not duplicates).
-- **Mapping:** sales files have no hierarchy; map `Sales Person Name` → BDM target file (direct BDM, RSMs billing in own name, departed staff by city, multi-zone RSMs by city). See `data/mapping_log.csv`.
-- **Targets:** `Sales_Target.xlsx` is zone × segment × month in Rs Lakhs (×100,000 = Rs). Apply segment rule: Sales type `CDx` → segment `CDx`, else `Segment SFE Report`; RUO has no target.
-- **Refresh:** drop `Sales_data_Dec26.xlsx` into the folder, re-run cells.
+- **Speed:** `engine="calamine"` parses xlsx much faster than openpyxl; the first run writes Parquet to `output/`, so later runs load cached data in seconds. Temp files use local `/content/tmp` (fast disk) instead of Drive.
+- **Duplicates:** `df.duplicated()` flags rows identical across ALL columns (~5–43 per file are repeated billing lines: same Sample ID + Days + Value + MPH). Drop them to avoid double-counting. CRN negatives are legitimate credit notes, not duplicates.
+- **Mapping:** sales files have no hierarchy; map `Sales Person Name` → BDM target file (direct BDM, RSMs billing in own name, departed staff by city, multi-zone RSMs by city). See `mapping_log.csv`.
+- **Targets:** `Sales_Target.xlsx` is zone × segment × month in Rs Lakhs (×100,000 = Rs). Segment rule: Sales type `CDx` → segment `CDx`, else `Segment SFE Report`; RUO has no target.
+- **Refresh:** drop `Sales_data_Dec26.xlsx` into the Drive folder, delete `output/sales_combined.parquet`, re-run from CELL 2.
