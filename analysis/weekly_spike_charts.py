@@ -109,15 +109,17 @@ order = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Su
 dow = dow.reindex(order).fillna(0)
 daily_avg = daily.groupby(daily['Date'].dt.day_name())['Revenue'].mean().reindex(order).fillna(0)
 
-fig, axes = plt.subplots(1, 2, figsize=(16, 6))
+fig, axes = plt.subplots(1, 2, figsize=(16, 7))
 ax = axes[0]
 ax.bar(range(7), L(dow.values), color='#2e7d32', alpha=0.9, width=0.7)
 ax.set_xticks(range(7)); ax.set_xticklabels([d[:3] for d in order], fontsize=11)
 ax.set_ylabel('Total Revenue (Rs Lakhs)', fontsize=11)
-ax.set_title('Total Revenue by Weekday (all months)', fontweight='bold', fontsize=13)
+ax.set_title('Total Revenue by Weekday (all months)', fontweight='bold', fontsize=13, pad=12)
 ax.grid(axis='y', alpha=0.3)
+top_v = L(dow.values).max()
+ax.set_ylim(0, top_v * 1.25)
 for i, v in enumerate(L(dow.values)):
-    ax.text(i, v + 500, f'{v:,.0f}', ha='center', fontsize=9)
+    ax.text(i, v + top_v * 0.02, f'{v:,.0f}', ha='center', fontsize=9, fontweight='bold')
 
 ax = axes[1]
 ax.bar(range(7), L(daily_avg.values), color='#f57c00', alpha=0.9, width=0.7)
@@ -125,10 +127,11 @@ ax.axhline(L(daily['Revenue'].mean()), color='black', linestyle='--', linewidth=
            label=f"Overall avg/day {L(daily['Revenue'].mean()):,.0f}L")
 ax.set_xticks(range(7)); ax.set_xticklabels([d[:3] for d in order], fontsize=11)
 ax.set_ylabel('Average Revenue per Day (Rs Lakhs)', fontsize=11)
-ax.set_title('Average Daily Revenue by Weekday', fontweight='bold', fontsize=13)
+ax.set_title('Average Daily Revenue by Weekday', fontweight='bold', fontsize=13, pad=12)
 ax.grid(axis='y', alpha=0.3)
-ax.legend(fontsize=10)
-plt.tight_layout()
+ax.set_ylim(0, max(L(daily_avg.values).max(), L(daily['Revenue'].mean())) * 1.25)
+ax.legend(fontsize=10, loc='upper right')
+fig.tight_layout(rect=[0, 0, 1, 0.96])
 out = CHART + r"\day_of_week_pattern.png"
 plt.savefig(out, bbox_inches='tight')
 plt.close()
