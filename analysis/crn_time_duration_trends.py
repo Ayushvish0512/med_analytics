@@ -46,36 +46,42 @@ crn['Bucket'] = np.where(crn['Is_Matched'], crn['Duration_Months'].apply(bucket)
 
 bucket_order = ['0-1 mo', '2 mo', '3 mo', '4-6 mo', '7-12 mo', '>12 mo', 'Orphaned']
 
-# ---------- CHART 1: Pending trend by Customer (top customers by orphaned count) ----------
+# ---------- CHART 1: Pending trend by Account and Sample ID ----------
 fig, axes = plt.subplots(1, 2, figsize=(16, 7))
 
-# (a) Top customers by orphaned CRN
-cust_orphaned = crn[~crn['Is_Matched']].groupby('Customer Code').size().sort_values(ascending=False).head(10)
-cust_total = crn.groupby('Customer Code').size()
-cust_names = [str(x)[:20] for x in cust_orphaned.index]
-x = np.arange(len(cust_names))
-axes[0].bar(x - 0.2, [cust_total.get(c, 0) for c in cust_orphaned.index], width=0.4, label='Total CRN', color='#1f4e79', alpha=0.9)
-axes[0].bar(x + 0.2, cust_orphaned.values, width=0.4, label='Orphaned', color='#c62828', alpha=0.9)
+# (a) Top accounts by orphaned CRN (Account name from sales data)
+acct_orphaned = crn[~crn['Is_Matched']].groupby('Account name').size().sort_values(ascending=False).head(10)
+acct_total = crn.groupby('Account name').size()
+acct_names = [str(x)[:22] for x in acct_orphaned.index]
+x = np.arange(len(acct_names))
+axes[0].bar(x - 0.2, [acct_total.get(c, 0) for c in acct_orphaned.index], width=0.4, label='Total CRN', color='#1f4e79', alpha=0.9)
+axes[0].bar(x + 0.2, acct_orphaned.values, width=0.4, label='Orphaned', color='#c62828', alpha=0.9)
 axes[0].set_xticks(x)
-axes[0].set_xticklabels(cust_names, rotation=45, ha='right', fontsize=8)
+axes[0].set_xticklabels(acct_names, rotation=45, ha='right', fontsize=8)
 axes[0].set_ylabel('CRN Row Count', fontsize=11)
-axes[0].set_title('Top 10 Customers: Total vs Orphaned CRN', fontweight='bold', fontsize=13)
+axes[0].set_title('Top 10 Accounts: Total vs Orphaned CRN', fontweight='bold', fontsize=13)
 axes[0].legend(frameon=False, fontsize=10)
 axes[0].grid(axis='y', alpha=0.3)
 
-# (b) Customer orphaned rate (top 10 by volume)
-cust_vol = crn.groupby('Customer Code').size().sort_values(ascending=False).head(10)
-cust_rate = []
-for c in cust_vol.index:
-    subset = crn[crn['Customer Code'] == c]
-    rate = len(subset[~subset['Is_Matched']]) / len(subset) * 100 if len(subset) > 0 else 0
-    cust_rate.append(rate)
-axes[1].bar(range(len(cust_rate)), cust_rate, color=['#c62828' if v > 20 else '#f57c00' if v > 10 else '#2e7d32' for v in cust_rate], width=0.6, alpha=0.9)
-axes[1].set_xticks(range(len(cust_rate)))
-axes[1].set_xticklabels([str(c)[:20] for c in cust_vol.index], rotation=45, ha='right', fontsize=8)
-axes[1].set_ylabel('Orphaned %', fontsize=11)
-axes[1].set_title('Top 10 Customers by Volume: Orphaned Rate', fontweight='bold', fontsize=13)
+# (b) Top orphaned Sample IDs by cost (value), with orphan rate %
+orphaned = crn[~crn['Is_Matched']].copy()
+orphaned['Cost'] = orphaned['Revenue'].abs()
+top_samples = orphaned.sort_values('Cost', ascending=False).head(10).reset_index(drop=True)
+sample_total = crn.groupby('Sample ID').size()
+sample_orphaned = crn[~crn['Is_Matched']].groupby('Sample ID').size()
+rates = []
+for sid in top_samples['Sample ID']:
+    tot = sample_total.get(sid, 0)
+    orp = sample_orphaned.get(sid, 0)
+    rates.append(orp / tot * 100 if tot else 0.0)
+bars = axes[1].bar(range(len(top_samples)), top_samples['Cost'], color=['#c62828' if v > 20 else '#f57c00' if v > 10 else '#2e7d32' for v in rates], width=0.6, alpha=0.9)
+axes[1].set_xticks(range(len(top_samples)))
+axes[1].set_xticklabels([str(s)[:12] for s in top_samples['Sample ID']], rotation=45, ha='right', fontsize=8)
+axes[1].set_ylabel('Orphaned CRN Cost (Rs)', fontsize=11)
+axes[1].set_title('Top 10 Orphaned Sample IDs by Cost', fontweight='bold', fontsize=13)
 axes[1].grid(axis='y', alpha=0.3)
+for i, (cost, rate, acct) in enumerate(zip(top_samples['Cost'], rates, top_samples['Account name'])):
+    axes[1].text(i, cost, f'{cost:,.0f}', ha='center', va='bottom', fontsize=7)
 
 plt.tight_layout()
 plt.savefig(CRN_DIR + r"\crn_time_duration_customer_trend.png", bbox_inches='tight')

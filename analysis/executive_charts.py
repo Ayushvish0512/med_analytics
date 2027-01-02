@@ -32,7 +32,7 @@ sales['Tests'] = pd.to_numeric(sales['Test Count'], errors='coerce').fillna(0)
 sales['YM'] = sales['Month'].dt.to_period('M')
 
 targets = pd.read_excel(DATA + r"\Sales_Target.xlsx")
-targets['Value_Rs'] = pd.to_numeric(targets['Value (Net Sales)'], errors='coerce') * 100000
+targets['Value_Rs'] = pd.to_numeric(targets['Value (Net Sales)'], errors='coerce')
 month_map = {'Apr':'Apr-26','May':'May-26','Jun':'Jun-26','Jul':'Jul-26','Aug':'Aug-26',
              'Sep':'Sep-26','Oct':'Oct-26','Nov':'Nov-26','Dec':'Dec-26','Jan':'Jan-27',
              'Feb':'Feb-27','Mar':'Mar-27'}
@@ -269,9 +269,14 @@ plt.close()
 print('Saved customer_concentration_gained_lost.png')
 
 # ---------- 6. BDM / HOD / ZBM PERFORMANCE ----------
-# Actuals by BDM Name via Employee Code -> dim_employee
-fact['BDM Name'] = fact['BDM Name'].fillna('RSM/Direct (unmapped)')
-bdm_act = fact.groupby([fact['Month'].dt.strftime('%b-%y'), 'BDM Name'])['Revenue'].sum().reset_index()
+# Actuals: FY 26-27 only (Apr-26 onward), excluding RUO and CRN
+f27 = fact[fact['Month'] >= '2026-04-01'].copy()
+core = f27[~f27['Sales type'].isin(['RUO', 'CRN'])].copy()
+core['BDM Name'] = core['BDM Name'].fillna('RSM/Direct (unmapped)')
+core['HOD'] = core['HOD'].fillna('Unmapped')
+
+# BDM actuals vs FY26-27 BDM targets
+bdm_act = core.groupby([core['Month'].dt.strftime('%b-%y'), 'BDM Name'])['Revenue'].sum().reset_index()
 bdm_act.columns = ['Month_Key', 'BDM Name', 'Actual_Rs']
 bdm_t = bdm.groupby(['BDM Name', 'Month_Key'], as_index=False)['Target_Rs'].sum()
 bdm_m = pd.merge(bdm_act, bdm_t, on=['BDM Name', 'Month_Key'], how='left')
@@ -279,39 +284,45 @@ bdm_m['Target_Rs'] = bdm_m['Target_Rs'].fillna(0)
 bdm_sum = bdm_m.groupby('BDM Name', as_index=False).agg(Actual_Rs=('Actual_Rs', 'sum'), Target_Rs=('Target_Rs', 'sum'))
 bdm_sum = bdm_sum[bdm_sum['Target_Rs'] > 0].sort_values('Target_Rs', ascending=False).head(15)
 
-# HOD/ZBM rollup: target from BDM file, actual from dim mapping
+# HOD rollup: target from BDM file, actual from dim mapping (5 HODs in data)
 bdm_h = bdm.groupby(['HOD', 'Month_Key'], as_index=False)['Target_Rs'].sum()
-fact_h = fact.copy()
-fact_h['HOD'] = fact_h['HOD'].fillna('Unmapped')
-hod_act = fact_h.groupby([fact_h['Month'].dt.strftime('%b-%y'), 'HOD'])['Revenue'].sum().reset_index()
+hod_act = core.groupby([core['Month'].dt.strftime('%b-%y'), 'HOD'])['Revenue'].sum().reset_index()
 hod_act.columns = ['Month_Key', 'HOD', 'Actual_Rs']
 hod_m = pd.merge(hod_act, bdm_h, on=['HOD', 'Month_Key'], how='left')
 hod_m['Target_Rs'] = hod_m['Target_Rs'].fillna(0)
 hod_sum = hod_m.groupby('HOD', as_index=False).agg(Actual_Rs=('Actual_Rs', 'sum'), Target_Rs=('Target_Rs', 'sum'))
-hod_sum = hod_sum[hod_sum['Target_Rs'] > 0].sort_values('Target_Rs', ascending=False).head(10)
+hod_sum = hod_sum[hod_sum['Target_Rs'] > 0].sort_values('Target_Rs', ascending=False).head(5)
+
+def labelled_hbar(ax, df, name_col, color, tick_fs, label_fs):
+    y = np.arange(len(df))
+    ax.barh(y - 0.2, L(df['Actual_Rs']), height=0.4, label='Actual', color=color, alpha=0.9)
+    ax.barh(y + 0.2, L(df['Target_Rs']), height=0.4, label='Target', color='#f0ad4e', alpha=0.9)
+    ax.set_yticks(y); ax.set_yticklabels([str(n)[:28] for n in df[name_col]], fontsize=tick_fs)
+    ax.invert_yaxis()
+    ax.set_xlabel('Revenue (Rs Lakhs)', fontsize=11)
+    ax.grid(axis='x', alpha=0.3)
+    xmax = max(L(df['Actual_Rs']).max(), L(df['Target_Rs']).max())
+    ax.set_xlim(0, xmax * 1.32)
+    for yi, (a, t) in enumerate(zip(df['Actual_Rs'], df['Target_Rs'])):
+        ax.text(L(a), yi - 0.2, f'{L(a):,.0f}', va='center', ha='left', fontsize=label_fs)
+        ax.text(L(t), yi + 0.2, f'{L(t):,.0f}', va='center', ha='left', fontsize=label_fs)
+        ax.text(xmax * 1.30, yi, f'Ach {a / t:.1%}', va='center', ha='right',
+                fontsize=label_fs + 0.5, fontweight='bold', color='#333333')
 
 fig, axes = plt.subplots(1, 2, figsize=(18, 8))
-ax = axes[0]
-y = np.arange(len(bdm_sum))
-ax.barh(y - 0.2, L(bdm_sum['Actual_Rs']), height=0.4, label='Actual', color='#1f4e79', alpha=0.9)
-ax.barh(y + 0.2, L(bdm_sum['Target_Rs']), height=0.4, label='Target', color='#f0ad4e', alpha=0.9)
-ax.set_yticks(y); ax.set_yticklabels([str(n)[:25] for n in bdm_sum['BDM Name']], fontsize=9)
-ax.invert_yaxis()
-ax.set_xlabel('Revenue (Rs Lakhs)', fontsize=11)
-ax.set_title('Top 15 BDMs — Actual vs Target (FY 26-27 to date)', fontweight='bold', fontsize=13)
-ax.legend(); ax.grid(axis='x', alpha=0.3)
+labelled_hbar(axes[0], bdm_sum, 'BDM Name', '#1f4e79', 9, 7)
+axes[0].set_title('Top 15 BDMs — Actual vs Target (FY 26-27 to date)', fontweight='bold', fontsize=13)
+axes[0].legend(loc='lower right')
 
-ax = axes[1]
-y = np.arange(len(hod_sum))
-ax.barh(y - 0.2, L(hod_sum['Actual_Rs']), height=0.4, label='Actual', color='#2e7d32', alpha=0.9)
-ax.barh(y + 0.2, L(hod_sum['Target_Rs']), height=0.4, label='Target', color='#f0ad4e', alpha=0.9)
-ax.set_yticks(y); ax.set_yticklabels([str(h)[:25] for h in hod_sum['HOD']], fontsize=10)
-ax.invert_yaxis()
-ax.set_xlabel('Revenue (Rs Lakhs)', fontsize=11)
-ax.set_title('Top 10 HODs — Actual vs Target (BDM targets rolled up)', fontweight='bold', fontsize=13)
-ax.legend(); ax.grid(axis='x', alpha=0.3)
-plt.tight_layout()
-plt.savefig(CHART + r"\bdm_hod_zbm_performance.png", bbox_inches='tight')
+labelled_hbar(axes[1], hod_sum, 'HOD', '#2e7d32', 11, 9)
+axes[1].set_title('Top 5 HODs — Actual vs Target (BDM targets rolled up)', fontweight='bold', fontsize=13)
+axes[1].legend(loc='lower right')
+
+fig.text(0.5, 0.015,
+         'FY 26-27 to date (Apr-26 onward) | RUO and CRN excluded from actuals | Targets from BDM file',
+         ha='center', fontsize=10, style='italic')
+plt.tight_layout(rect=[0, 0.03, 1, 1])
+plt.savefig(CHART + r"\bdm_hod_zbm_performance.png", facecolor='white')
 plt.close()
 print('Saved bdm_hod_zbm_performance.png')
 print('Done.')
