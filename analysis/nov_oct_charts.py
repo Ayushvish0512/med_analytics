@@ -46,7 +46,7 @@ yoy['YoY_%'] = (yoy['Revenue'] / yoy['Revenue_prior'] - 1) * 100
 print("\nYoY:")
 print(yoy.to_string(index=False))
 
-fig, axes = plt.subplots(2, 1, figsize=(14, 10), gridspec_kw={'height_ratios': [2, 1]})
+fig, axes = plt.subplots(2, 1, figsize=(16, 7), gridspec_kw={'height_ratios': [2, 1]})
 
 # (a) Monthly revenue bars with YoY line
 x = np.arange(len(monthly_agg))
